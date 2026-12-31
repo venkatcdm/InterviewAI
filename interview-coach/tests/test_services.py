@@ -9,7 +9,8 @@ from services.store import AuthError, LocalStore
 
 @pytest.fixture(autouse=True)
 def no_keys(monkeypatch):
-    for k in ("HF_TOKEN", "SUPABASE_URL", "SUPABASE_ANON_KEY"):
+    for k in ("HF_TOKEN", "SUPABASE_URL", "SUPABASE_ANON_KEY", "HF_MODEL", "HF_FALLBACK_MODEL", "HF_STT_MODEL",
+              "HF_WHISPER_MODEL", "HF_STT_FALLBACK_MODEL", "HF_TTS_MODEL", "HF_TTS_VOICE"):
         monkeypatch.setenv(k, "")
 
 
@@ -35,9 +36,9 @@ def test_evaluation_clamps_scores():
 def test_generate_falls_back_to_second_provider(monkeypatch):
     good = json.dumps({"clarity": 8, "accuracy": 8, "structure": 8, "depth": 8})
     monkeypatch.setattr(llm_client, "providers", lambda: [
-        ("Llama", lambda p, s: "not json"), ("Qwen", lambda p, s: good)])
+        ("DeepSeek", lambda p, s: "not json"), ("Kimi", lambda p, s: good)])
     ev, provider = llm_client.generate("p", "s", Evaluation)
-    assert provider == "Qwen" and ev.overall == 8
+    assert provider == "Kimi" and ev.overall == 8
 
 
 class FakeResponse:
@@ -70,11 +71,11 @@ def test_real_hf_path_questions_and_scoring(monkeypatch):
     sent = []
     monkeypatch.setattr(llm_client.requests, "post", lambda url, **kw: sent.append(kw) or next(replies))
     qs, provider = question_gen.generate("Backend Developer", "Fresher", "FastAPI", ["fastapi"], 1)
-    assert provider == "Llama-3.3-70B-Instruct" and qs[0].topic == "FastAPI"
+    assert provider == "DeepSeek-V4.1-Flash" and qs[0].topic == "FastAPI"
     ev, provider = evaluator.evaluate(qs[0], "I used async endpoints.", "Backend Developer", "Fresher")
-    assert ev.overall == 7.5 and provider == "Llama-3.3-70B-Instruct"
+    assert ev.overall == 7.5 and provider == "DeepSeek-V4.1-Flash"
     assert sent[0]["headers"]["Authorization"] == "Bearer hf_test"
-    assert sent[0]["json"]["model"] == "meta-llama/Llama-3.3-70B-Instruct"
+    assert sent[0]["json"]["model"] == "deepseek-ai/DeepSeek-V4.1-Flash"
 
 
 def test_firewall_block_is_reported(monkeypatch):

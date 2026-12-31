@@ -13,12 +13,14 @@ iv = st.session_state.get("interview")
 
 if not iv:
     ui.page_header("Interview room", "No interview running", "Set one up in under a minute.")
-    if st.button("Start a new interview →", type="primary"):
+    if st.button("Start a new interview", icon=":material/arrow_forward:", type="primary"):
         st.switch_page(st.session_state.pages["setup"])
     st.stop()
 
 questions = [Question(**q) for q in iv["questions"]]
 total = len(questions)
+CRITERIA = [("Clarity", "clarity"), ("Technical accuracy", "accuracy"), ("Structure", "structure"),
+            ("Depth", "depth")]
 
 
 def show_feedback(ev: Evaluation, subtitle: str = ""):
@@ -26,54 +28,50 @@ def show_feedback(ev: Evaluation, subtitle: str = ""):
     with ring_col:
         ui.score_ring(ev.overall, "Answer score", subtitle)
     with bars_col:
-        ui.score_bars([("Clarity", ev.clarity), ("Technical accuracy", ev.accuracy),
-                       ("Structure", ev.structure), ("Depth", ev.depth)])
+        ui.score_bars([(label, getattr(ev, key)) for label, key in CRITERIA])
     if ev.feedback:
-        st.markdown(f"<div class='tip' style='margin-top:1rem'>🧠 <b>Coach says:</b> {esc(ev.feedback)}</div>",
-                    unsafe_allow_html=True)
+        st.write("")
+        ui.callout(f"<b>Coach's note.</b> {esc(ev.feedback)}", "good", "bulb")
     st.write("")
     a, b = st.columns(2, gap="medium")
     with a:
-        ui.list_card("✅ What you did well", ev.strengths, "Keep going - add more detail next time.")
+        ui.list_card("What you did well", ev.strengths, "Keep going - add more detail next time.", "check",
+                     ui.GOOD)
     with b:
-        ui.list_card("⚠️ What you missed", ev.missed_points, "Nothing major - great job!")
-    st.markdown("<div style='margin-top:1rem;font-weight:700;color:#0F172A'>💡 Ideal answer</div>",
-                unsafe_allow_html=True)
-    st.markdown(f"<div class='ideal'>{esc(ev.ideal_answer)}</div>", unsafe_allow_html=True)
+        ui.list_card("What you missed", ev.missed_points, "Nothing major - great job!", "alert", ui.WARN)
+    ui.section("Ideal answer")
+    ui.html_block(f"<div class='ideal'>{esc(ev.ideal_answer)}</div>")
 
 
 if iv["done"]:
     results = iv["results"]
     overall = round(sum(r["overall"] for r in results) / len(results), 1)
-    ui.page_header("Interview complete 🎉", "Your performance report", f"{iv['role']} · {iv['level']} · "
-                   f"{total} questions")
+    ui.page_header("Interview complete", "Your performance report",
+                   f"{iv['role']} · {iv['level']} · {total} questions")
     best = max(results, key=lambda r: r["overall"])
     worst = min(results, key=lambda r: r["overall"])
     c1, c2, c3 = st.columns([1.3, 1, 1], gap="medium")
     with c1:
-        ui.score_ring(overall, "Session score", f"Across {total} questions", size=130)
+        ui.score_ring(overall, "Session score", f"Across {total} questions")
     with c2:
-        ui.stat_card("💪 Strongest topic", esc(best["topic"]), "#10B981", f"Scored {best['overall']}/10")
+        ui.stat_card("Strongest topic", best["topic"], ui.GOOD, f"Scored {best['overall']}/10")
     with c3:
-        ui.stat_card("🎯 Focus area", esc(worst["topic"]), "#EF4444", f"Scored {worst['overall']}/10")
+        ui.stat_card("Focus area", worst["topic"], ui.BAD, f"Scored {worst['overall']}/10")
 
-    st.write("")
-    left, right = st.columns([1, 1], gap="medium")
+    left, right = st.columns(2, gap="medium")
     with left:
+        ui.section("Skill breakdown")
         avg = lambda k: round(sum(r[k] for r in results) / len(results), 1)
-        st.markdown("##### Skill breakdown")
-        ui.score_bars([("Clarity", avg("clarity")), ("Technical accuracy", avg("accuracy")),
-                       ("Structure", avg("structure")), ("Depth", avg("depth"))])
+        ui.score_bars([(label, avg(key)) for label, key in CRITERIA])
     with right:
-        st.markdown("##### Top 3 things to improve")
+        ui.section("Top 3 things to improve")
         missed = [m for r in sorted(results, key=lambda r: r["overall"]) for m in r["missed_points"]]
         ui.list_card("", missed[:3], "You covered the key points well. Keep practising!")
 
-    st.markdown("##### Question by question")
+    ui.section("Question by question")
     for i, r in enumerate(results, 1):
         with st.expander(f"Q{i} · {r['overall']}/10 · {r['question']}"):
-            st.markdown(f"<div class='answer-box'><b>Your answer:</b> {esc(r['answer_text'])}</div>",
-                        unsafe_allow_html=True)
+            ui.html_block(f"<div class='answer-box'><b>Your answer:</b> {esc(r['answer_text'])}</div>")
             st.write("")
             show_feedback(Evaluation(**r))
 
@@ -89,45 +87,44 @@ if iv["done"]:
 idx = iv["idx"]
 q = questions[idx]
 
-top_l, top_r = st.columns([3, 1])
-with top_l:
-    st.markdown(f"<span class='chip'>💼 {esc(iv['role'])}</span><span class='chip gray'>{esc(iv['level'])}</span>"
-                f"<span class='chip gray'>⚡ {esc(iv['provider'])}</span>", unsafe_allow_html=True)
-with top_r:
-    st.markdown(f"<div style='text-align:right;font-weight:700;color:#0F172A'>{idx + 1}"
-                f"<span style='color:#94A3B8'> / {total}</span></div>", unsafe_allow_html=True)
-ui.steps(idx, total)
+ui.html_block(f"<span class='chip accent'>{esc(iv['role'])}</span><span class='chip'>{esc(iv['level'])}</span>"
+              f"<span class='chip'>{esc(iv['provider'])}</span>")
+ui.stepper(idx, total)
 if iv.get("ai_warning"):
-    st.warning(f"AI unavailable, using demo mode. {iv['ai_warning']}", icon="📡")
+    ui.callout(f"<b>AI unavailable - using demo mode.</b> {esc(iv['ai_warning'])}", "warn", "wifi-off")
+    st.write("")
 
-st.markdown(f"<div class='qcard'><div class='qnum'>Question {idx + 1} · {esc(q.topic)} · {esc(q.difficulty)}"
-            f"</div><div class='qtext'>{esc(q.question)}</div></div>", unsafe_allow_html=True)
-ui.speak_button(q.question, key=f"tts_{idx}")
+ui.html_block(f"<div class='qcard'><div class='qmeta'>{esc(q.topic)} · {esc(q.difficulty)}</div>"
+              f"<div class='qtext'>{esc(q.question)}</div></div>")
+ui.listen(q.question, key=f"q{iv['session_id']}_{idx}")
 
 current = iv.get("current")
 if current is None:
     ans_key = f"ans_{idx}"
-    if speech_service.available():
-        audio = st.audio_input("🎙️ Record your answer", key=f"aud_{idx}")
-        if audio:
-            digest = hashlib.md5(audio.getvalue()).hexdigest()
-            if st.session_state.get(f"aud_done_{idx}") != digest:
-                with st.spinner("Transcribing your answer..."):
-                    try:
-                        st.session_state[ans_key] = speech_service.transcribe(audio.getvalue())
-                    except speech_service.TranscriptionError as e:
-                        st.error(str(e))
-                st.session_state[f"aud_done_{idx}"] = digest
-    else:
-        st.caption("🎙️ Voice answers unlock with a free Hugging Face HF_TOKEN. Type your answer for now.")
+    with st.container(border=True):
+        if speech_service.available():
+            audio = st.audio_input("Record your answer", key=f"aud_{idx}")
+            if audio:
+                digest = hashlib.md5(audio.getvalue()).hexdigest()
+                if st.session_state.get(f"aud_done_{idx}") != digest:
+                    with st.spinner("Transcribing your answer..."):
+                        try:
+                            st.session_state[ans_key] = speech_service.transcribe(audio.getvalue())
+                        except speech_service.TranscriptionError as e:
+                            ui.callout(esc(str(e)), "warn", "wifi-off")
+                    st.session_state[f"aud_done_{idx}"] = digest
+        else:
+            st.caption(":material/mic_off: Voice answers unlock with a Hugging Face `HF_TOKEN`. Type your answer "
+                       "for now.")
 
-    answer = st.text_area("Your answer", key=ans_key, height=200,
-                          placeholder="Take a breath, then answer as you would in the real interview...")
-    words = len((answer or "").split())
-    st.caption(f"{words} words · aim for 80-200 words with one concrete example")
-    c1, c2 = st.columns([4, 1])
-    submit = c1.button("Submit answer", icon=":material/send:", type="primary", use_container_width=True)
-    skip = c2.button("Skip", use_container_width=True)
+        answer = st.text_area("Your answer", key=ans_key, height=200,
+                              placeholder="Take a breath, then answer as you would in the real interview...")
+        words = len((answer or "").split())
+        tone = "green" if 80 <= words <= 200 else "orange" if words else "gray"
+        st.caption(f":{tone}[**{words} words**] · aim for 80-200 words with one concrete example")
+        c1, c2 = st.columns([4, 1])
+        submit = c1.button("Submit answer", icon=":material/send:", type="primary", use_container_width=True)
+        skip = c2.button("Skip", use_container_width=True)
 
     if submit or skip:
         text = "" if skip else answer
@@ -141,7 +138,7 @@ if current is None:
         st.rerun()
 else:
     with st.expander("Your answer", expanded=False):
-        st.markdown(f"<div class='answer-box'>{esc(current['answer_text'])}</div>", unsafe_allow_html=True)
+        ui.html_block(f"<div class='answer-box'>{esc(current['answer_text'])}</div>")
     show_feedback(Evaluation(**current), f"Reviewed by {current['provider']}")
     st.write("")
     last = idx + 1 == total

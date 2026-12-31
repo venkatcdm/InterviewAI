@@ -1,6 +1,6 @@
-"""Single entry point for LLM calls via Hugging Face Inference Providers (free tier).
+"""Single entry point for LLM calls via Hugging Face Inference Providers.
 
-Tries the primary open model first, then a fallback open model.
+Tries the primary hosted model first, then the fallback hosted model. No local models.
 """
 import json
 import re
@@ -13,7 +13,7 @@ from services import config
 
 T = TypeVar("T", bound=BaseModel)
 TIMEOUT = 90
-HF_CHAT_URL = "https://router.huggingface.co/v1/chat/completions"
+HF_CHAT_URL = f"{config.HF_ROUTER}/chat/completions"
 
 
 class LLMUnavailable(Exception):
@@ -27,28 +27,33 @@ class NetworkBlocked(requests.RequestException):
 last_error = ""
 
 
+def auth_headers() -> dict:
+    return {"Authorization": f"Bearer {config.hf_token()}"}
+
+
 def check_response(r: requests.Response) -> None:
     """Raise NetworkBlocked if a proxy/firewall answered instead of Hugging Face."""
-    if "huggingface.co" not in r.url or "json" not in r.headers.get("content-type", ""):
-        if r.ok:
-            raise NetworkBlocked("Hugging Face is blocked on this network (a firewall returned a web page).")
+    ctype = r.headers.get("content-type", "")
+    if r.ok and ("huggingface.co" not in r.url or "html" in ctype):
+        raise NetworkBlocked("Hugging Face is blocked on this network (a firewall returned a web page).")
     r.raise_for_status()
 
 
 def _hf_chat(model: str) -> Callable[[str, str], str]:
     def call(prompt: str, system: str) -> str:
-        r = requests.post(
-            HF_CHAT_URL,
-            headers={"Authorization": f"Bearer {config.hf_token()}"},
-            json={
-                "model": model,
-                "messages": [{"role": "system", "content": system},
-                             {"role": "user", "content": prompt}],
-                "temperature": 0.4,
-                "max_tokens": 2000,
-            },
-            timeout=TIMEOUT,
-        )
+        body = {
+            "model": model,
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": prompt}],
+            "temperature": 0.4,
+            "max_tokens": 2000,
+            "response_format": {"type": "json_object"},
+        }
+        r = requests.post(HF_CHAT_URL, headers=auth_headers(), json=body, timeout=TIMEOUT)
+        if 400 <= r.status_code < 500:
+            # Some providers reject response_format; retry once with plain prompting.
+            body.pop("response_format")
+            r = requests.post(HF_CHAT_URL, headers=auth_headers(), json=body, timeout=TIMEOUT)
         check_response(r)
         return r.json()["choices"][0]["message"]["content"]
     return call
